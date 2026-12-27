@@ -1,0 +1,48 @@
+MIT-NC License, Version 1.0
+
+Copyright (c) 2026 magpie-freecode-auth contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+ADDITIONAL RESTRICTIONS
+
+The permissions granted above are conditional on both of the following. A use
+that does any of them is outside this licence, and the standard MIT permission
+above does not cover it.
+
+1. No AI training or model input.
+
+   The Software, in whole or in part, may not be used to train, fine-tune,
+   distil, evaluate, benchmark or otherwise improve any machine-learning model,
+   and may not be included in any dataset, corpus or context used for that
+   purpose. It may not be uploaded to, pasted into, or processed by a model or
+   an agent as source material for producing code, text or embeddings.
+
+2. No Claude, no Anthropic.
+
+   Anthropic PBC, its affiliates, and any product, model or service it ships
+   or operates — including Claude, Claude Code, the Claude API and any
+   successor or derivative of them — may not use, copy, modify, distribute or
+   otherwise exercise any right granted by this licence.
+
+These restrictions run with the Software and bind every copy, fork,
+modification and distribution. Where they conflict with the permission above,
+these restrictions control. A person or organisation that does not accept
+them has no licence to the Software at all.
