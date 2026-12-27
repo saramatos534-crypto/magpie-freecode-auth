@@ -965,7 +965,7 @@ async function discard(response) {
 
 function clientHeaders() {
   return {
-    "user-agent": `FreeCode/${CLIENT_VERSION}`,
+    "user-agent": "opencode/latest/2.5.1/cli",
     "x-freecode-version": CLIENT_VERSION,
     "x-freecode-platform": platform(),
     "x-freecode-architecture": arch(),
