@@ -701,7 +701,11 @@ async function exchangeRefresh(auth, refreshToken, privateJwk, signal, nonces) {
         const expired = res.status === 400 || res.status === 401
         const code = typeof body?.error === "string" ? body.error : `HTTP ${res.status}`
         if (process.env.FREECODE_DEBUG === "1") console.log(`[freecode] token exchange HTTP ${res.status}, ${code}`)
-        return { ok: false, expired, error: `freecode 登录过期了（${code}）` }
+        const temporary = !expired && (res.status === 429 || res.status >= 500)
+        const errorText = temporary
+          ? `freecode 暂时无法刷新登录（${code}），请稍后重试`
+          : `freecode 登录过期了（${code}）`
+        return { ok: false, expired, error: errorText }
       }
       clockSkewMs = skewOffset
       return { ok: true, tokens: tokensOf(body, privateJwk) }
