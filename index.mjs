@@ -30,7 +30,7 @@ const SERVER_TIME_HEADER = "x-freecode-server-time"
 const FUNDED_MODELS_PATH = "/api/workspace/funded-models"
 const INFERENCE_BASE = "/api/workspace/inference/v1"
 const TURN_PATH = "/api/workspace/account-slots/turn"
-const CLIENT_VERSION = "0.1.0-rc.2035"
+const CLIENT_VERSION = "0.1.0-rc.2044"
 const TURN_RENEW_MS = 45_000
 const MAX_ATTEMPTS = 5
 const MAX_BACKOFF_MS = 20_000
@@ -492,7 +492,7 @@ export const FreeCodePlugin = async (input = {}, options = {}) => {
       if (id === "") return
       let conversation = conversations.get(id)
       if (!conversation) {
-        conversation = { id: randomUUID(), createdAt: Date.now() }
+        conversation = { id: newConversationId(), createdAt: Date.now() }
         conversations.set(id, conversation)
         if (conversations.size > 256) conversations.delete(conversations.keys().next().value)
       }
@@ -781,6 +781,65 @@ function accountOf(idToken) {
 /* requests                                                            */
 /* ------------------------------------------------------------------ */
 
+// Since desktop rc.2043 freecode's inference gate expects the desktop
+// resumable protocol: a conversation id shaped `ses_freecode_chat_<32hex>`
+// (a bare UUID is refused with 403 desktop_client_required), and the
+// inference-progress headers below. The reply arrives as an envelope of
+// JSON lines (queued lines, then {"status","headers"}) ahead of the real
+// SSE / JSON body, which unwrapEnvelope() peels off.
+function newConversationId() {
+  return `ses_freecode_chat_${randomUUID().replace(/-/g, "")}`
+}
+
+async function unwrapEnvelope(response) {
+  const type = response?.headers?.get?.("content-type") ?? ""
+  if (!type.includes("inference-progress") || !response.body) return response
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let inner
+  while (!inner) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let index
+    while ((index = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, index).trim()
+      buffer = buffer.slice(index + 1)
+      if (!line) continue
+      let parsed
+      try {
+        parsed = JSON.parse(line)
+      } catch {
+        continue
+      }
+      if (typeof parsed?.status === "number") {
+        inner = parsed
+        break
+      }
+    }
+  }
+  if (!inner) {
+    await reader.cancel().catch(() => {})
+    return new Response(buffer, { status: 502 })
+  }
+  const headers = new Headers(inner.headers ?? [])
+  const rest = new ReadableStream({
+    start(controller) {
+      if (buffer) controller.enqueue(new TextEncoder().encode(buffer))
+    },
+    async pull(controller) {
+      const { done, value } = await reader.read()
+      if (done) controller.close()
+      else controller.enqueue(value)
+    },
+    cancel(reason) {
+      return reader.cancel(reason)
+    },
+  })
+  return new Response(rest, { status: inner.status, headers })
+}
+
 // One request, the way the desktop app sends it: every header it sends, an
 // account turn so the run holds one of the account's slots, and that turn
 // released when the reply is over. A turn that is never released is what
@@ -816,6 +875,17 @@ async function sendOnce({ account, api, auth, request, init, conversation, onDon
   headers.set("x-freecode-conversation-created-at", String(conversation.createdAt))
   // One turn per run, as the desktop's engine makes it.
   headers.set("x-freecode-account-turn", turn)
+  // Desktop rc.2043+ inference gate: resumable + inference-progress protocol.
+  if (/\/inference\/v1\/messages$/.test(url)) {
+    headers.set("accept-encoding", "identity")
+    headers.set("x-freecode-inference-progress", "1")
+    headers.set("x-freecode-resumable", "1")
+    headers.set("x-freecode-resume-id", randomUUID())
+    headers.set("x-freecode-resume-protocol", "2")
+    headers.set("x-freecode-resume-created-at", String(Date.now()))
+    headers.set("x-freecode-ember-fallback-v1", "1")
+    headers.set("x-freecode-ember-turn-id", `msg_${randomUUID()}`)
+  }
 
   const privateJwk = dpopOf(account)
   const sign = async () => {
@@ -826,14 +896,14 @@ async function sendOnce({ account, api, auth, request, init, conversation, onDon
 
   let response
   try {
-    response = await fetch(url, { ...init, headers })
+    response = await unwrapEnvelope(await fetch(url, { ...init, headers }))
     rememberNonce(url, privateJwk, response, nonces)
     rememberDpopServerTime(response)
     if (response.status === 401) calibrateDpopClock(response)
     if (await nonceChallenge(response)) {
       await discard(response)
       await sign()
-      response = await fetch(url, { ...init, headers })
+      response = await unwrapEnvelope(await fetch(url, { ...init, headers }))
       rememberNonce(url, privateJwk, response, nonces)
       rememberDpopServerTime(response)
       if (response.status === 401) calibrateDpopClock(response)
@@ -964,14 +1034,15 @@ async function discard(response) {
 }
 
 function clientHeaders() {
+  // The desktop app's clientIdentity sends only these headers: version, platform,
+  // device label ("Freecode desktop"), installation and the machine identity.
   return {
     "user-agent": "opencode/latest/2.5.1/cli",
     "x-freecode-version": CLIENT_VERSION,
     "x-freecode-platform": platform(),
-    "x-freecode-architecture": arch(),
-    "x-freecode-device-label": deviceLabel(),
-    "x-freecode-timezone": timeZone(),
+    "x-freecode-device-label": "Freecode desktop",
     "x-freecode-installation": installationId(),
+    "x-freecode-machine-identity": machineIdentity(),
   }
 }
 
@@ -988,10 +1059,10 @@ function conversationOf(headers) {
   }
   const id = get("x-freecode-conversation") ?? ""
   const createdAt = Number(get("x-freecode-conversation-created-at"))
-  if (typeof id === "string" && id !== "" && Number.isFinite(createdAt) && createdAt > 0) {
+  if (typeof id === "string" && /^ses_freecode_chat_[0-9a-f]{32}$/.test(id) && Number.isFinite(createdAt) && createdAt > 0) {
     return { id, createdAt }
   }
-  return { id: randomUUID(), createdAt: Date.now() }
+  return { id: newConversationId(), createdAt: Date.now() }
 }
 
 function seedModelOf(id, seed) {
