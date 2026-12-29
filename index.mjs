@@ -876,13 +876,24 @@ async function sendOnce({ account, api, auth, request, init, conversation, onDon
   // One turn per run, as the desktop's engine makes it.
   headers.set("x-freecode-account-turn", turn)
   // Desktop rc.2043+ inference gate: resumable + inference-progress protocol.
+  // The resume trio is only valid when the body actually carries an attempt to
+  // resume; sending it on a fresh turn makes freecode answer 400
+  // "Invalid resumable attempt payload".
+  let resumeId = null
+  try {
+    const parsed = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body
+    const attempt = parsed?.freecode_attempt ?? parsed?.attempt
+    if (attempt) resumeId = typeof attempt === "string" ? attempt : (attempt.id ?? attempt.attemptId ?? null)
+  } catch {}
   if (/\/inference\/v1\/messages$/.test(url)) {
     headers.set("accept-encoding", "identity")
     headers.set("x-freecode-inference-progress", "1")
     headers.set("x-freecode-resumable", "1")
-    headers.set("x-freecode-resume-id", randomUUID())
-    headers.set("x-freecode-resume-protocol", "2")
-    headers.set("x-freecode-resume-created-at", String(Date.now()))
+    if (resumeId) {
+      headers.set("x-freecode-resume-id", resumeId)
+      headers.set("x-freecode-resume-protocol", "2")
+      headers.set("x-freecode-resume-created-at", String(Date.now()))
+    }
     headers.set("x-freecode-ember-fallback-v1", "1")
     headers.set("x-freecode-ember-turn-id", `msg_${randomUUID()}`)
   }

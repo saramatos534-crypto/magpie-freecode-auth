@@ -293,6 +293,7 @@ await check("the request looks like the desktop client", async () => {
   assert.equal(h["x-freecode-desktop-funded-catalog"], "1")
   assert.match(h["x-freecode-installation"], /^h1_[a-f0-9]{64}$/)
   assert.match(h["x-freecode-conversation"], /^[\da-f]{8}-/)
+  assert.equal(h["x-freecode-resume-id"], undefined, "no resume headers on a fresh turn")
   assert.ok(Number(h["x-freecode-conversation-created-at"]) > 0)
   assert.match(h["x-freecode-account-turn"], /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/)
 })
