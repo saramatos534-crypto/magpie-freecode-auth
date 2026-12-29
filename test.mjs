@@ -35,6 +35,8 @@ const state = {
   turns: [],
   lastHeaders: {},
   busyOnce: false,
+  quotaOnce: false,
+  messageRequests: 0,
   omitIdToken: false,
   deviceDpop: undefined,
   invalidGrantOnce: false,
@@ -160,6 +162,15 @@ const server = createServer((req, res) => {
       state.lastIdentity = req.headers["x-freecode-machine-identity"]
       state.lastHeaders = req.headers
       if (req.headers.authorization !== `DPoP ${validAccess()}`) return json(res, 401, { error: "unauthorized" })
+      state.messageRequests += 1
+      if (state.quotaOnce) {
+        state.quotaOnce = false
+        return json(res, 429, {
+          type: "error",
+          error: { type: "quota_exceeded", message: "Today's free quota is exhausted." },
+          retry_after_seconds: 0.05,
+        })
+      }
       if (state.busyOnce) {
         state.busyOnce = false
         return json(res, 429, {
@@ -304,6 +315,21 @@ await check("a 429 is retried after its retry_after_seconds", async () => {
   })
   assert.equal(response.status, 200, "the retry went through")
   assert.ok(Date.now() - started >= 40, "it waited the hint it was given")
+})
+
+await check("an exhausted-quota 429 is returned instead of retried", async () => {
+  state.quotaOnce = true
+  const loaded = await plugin.auth.loader(async () => signedIn)
+  const before = state.messageRequests
+  const response = await loaded.fetch(`${loaded.baseURL}/messages`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "free", max_tokens: 8, messages: [] }),
+  })
+  assert.equal(response.status, 429, "the quota error reaches the gateway")
+  assert.equal(state.messageRequests - before, 1, "no hidden retry on the same account")
+  const body = await response.json()
+  assert.match(body.error.message, /quota/)
 })
 
 await check("the conversation stays one per magpie session", async () => {

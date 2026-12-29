@@ -848,7 +848,7 @@ async function send({ account, api, auth, request, init, conversation, log, onDo
   let last
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     last = await sendOnce({ account, api, auth, request, init, conversation, onDone, nonces })
-    if (!retryable(last)) return last
+    if (!(await retryable(last))) return last
     if (attempt === MAX_ATTEMPTS) return last
     const waitMs = await retryDelay(last, attempt)
     log?.("info", `HTTP ${last.status}, retrying in ${Math.round(waitMs)}ms`)
@@ -1004,10 +1004,19 @@ async function turnCall(account, api, auth, turn, action) {
   }
 }
 
-// 429 (the account is at its concurrency limit) and 5xx are the two the
-// desktop retries itself; a 4xx that names the request is the vendor's answer.
-function retryable(response) {
-  return response.status === 429 || response.status >= 500
+// The desktop retries a busy account (`429 All runs are busy.`) and 5xx
+// itself. Any other 429 — including an exhausted free quota — belongs to the
+// caller (the gateway), which can switch accounts or cool this one down.
+async function retryable(response) {
+  if (response.status >= 500) return true
+  if (response.status !== 429) return false
+  try {
+    const body = await response.clone().json()
+    const message = String(body?.error?.message ?? body?.message ?? body?.error ?? "")
+    return /all runs are busy/i.test(message)
+  } catch {
+    return false
+  }
 }
 
 async function retryDelay(response, attempt) {
