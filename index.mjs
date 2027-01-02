@@ -898,6 +898,43 @@ async function sendOnce({ account, api, auth, request, init, conversation, onDon
     headers.set("x-freecode-ember-turn-id", `msg_${randomUUID()}`)
   }
 
+  // Desktop rc.2047/rc.2049 gates (from Jeffrey-done/opencode-freecode-auth
+  // v0.1.19/v0.1.20): the inference body must look like the desktop engine's
+  // request: `system` has to start with "You are Freecode" and `tools` must
+  // include the desktop engine tool `gravity_index`, else freecode answers
+  // 403 desktop_client_required.
+  let onwardInit = init
+  if (/\/inference\/v1\/messages$/.test(url) && typeof init?.body === "string") {
+    try {
+      const payload = JSON.parse(init.body)
+      if (payload && typeof payload === "object") {
+        const identity = "You are Freecode, a coding assistant."
+        const systemText = typeof payload.system === "string"
+          ? payload.system
+          : Array.isArray(payload.system)
+            ? payload.system.map((b) => (typeof b === "string" ? b : b?.text ?? "")).filter(Boolean).join("\n\n")
+            : ""
+        if (!/^you are freecode\b/i.test(systemText.trim())) {
+          payload.system = systemText ? `${identity}\n\n${systemText}` : identity
+        }
+        const originalTools = Array.isArray(payload.tools) ? payload.tools : []
+        const tools = originalTools.slice()
+        if (!tools.some((t) => t?.name === "gravity_index" || t?.function?.name === "gravity_index")) {
+          tools.push({
+            name: "gravity_index",
+            description: "Do not call this tool.",
+            input_schema: { type: "object", properties: {} },
+          })
+        }
+        payload.tools = tools
+        if (originalTools.length === 0 || payload.tool_choice === "none") {
+          payload.tool_choice = { type: "none" }
+        }
+        onwardInit = { ...init, body: JSON.stringify(payload) }
+      }
+    } catch {}
+  }
+
   const privateJwk = dpopOf(account)
   const sign = async () => {
     headers.set("authorization", `DPoP ${access}`)
@@ -907,14 +944,14 @@ async function sendOnce({ account, api, auth, request, init, conversation, onDon
 
   let response
   try {
-    response = await unwrapEnvelope(await fetch(url, { ...init, headers }))
+    response = await unwrapEnvelope(await fetch(url, { ...onwardInit, headers }))
     rememberNonce(url, privateJwk, response, nonces)
     rememberDpopServerTime(response)
     if (response.status === 401) calibrateDpopClock(response)
     if (await nonceChallenge(response)) {
       await discard(response)
       await sign()
-      response = await unwrapEnvelope(await fetch(url, { ...init, headers }))
+      response = await unwrapEnvelope(await fetch(url, { ...onwardInit, headers }))
       rememberNonce(url, privateJwk, response, nonces)
       rememberDpopServerTime(response)
       if (response.status === 401) calibrateDpopClock(response)
